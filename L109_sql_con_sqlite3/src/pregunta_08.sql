@@ -25,3 +25,7 @@
 --
 --  Escriba su consulta debajo de esta línea.
 --
+
+SELECT CAST(strftime('%Y', c23) AS INTEGER) AS YEAR, AVG(c21) AS promedio
+FROM tbl2
+GROUP BY strftime('%Y', c23);
