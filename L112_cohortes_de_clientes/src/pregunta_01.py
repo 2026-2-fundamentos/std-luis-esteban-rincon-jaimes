@@ -1,3 +1,8 @@
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
 import pandas as pd
 
 
@@ -44,4 +49,86 @@ def build_cohort_analysis() -> pd.DataFrame:
         ...
     """
 
-    raise NotImplementedError
+    data = pd.read_csv("data/sales.csv.gz")
+    data["OrderDate"] = pd.to_datetime(data["OrderDate"])
+    data["year"] = data["OrderDate"].dt.year
+    data["month"] = data["OrderDate"].dt.month
+
+    primera = data.groupby("CustomerID")["OrderDate"].min().reset_index()
+    primera["cohort_year"] = primera["OrderDate"].dt.year
+    primera["cohort_month_num"] = primera["OrderDate"].dt.month
+    primera["cohort_month"] = primera["OrderDate"].dt.strftime("%Y-%m")
+
+    data = data.merge(
+        primera[
+            [
+                "CustomerID",
+                "cohort_year",
+                "cohort_month_num",
+                "cohort_month",
+            ]
+        ],
+        on="CustomerID",
+    )
+
+    data["period_index"] = (
+        (data["year"] - data["cohort_year"]) * 12
+        + (data["month"] - data["cohort_month_num"])
+    )
+
+    activos = (
+        data.groupby(["cohort_month", "period_index"])["CustomerID"]
+        .nunique()
+        .reset_index(name="active_customers")
+    )
+
+    tamaños = activos[activos["period_index"] == 0][
+        ["cohort_month", "active_customers"]
+    ]
+    tamaños = tamaños.rename(columns={"active_customers": "cohort_size"})
+
+    retencion = activos.merge(tamaños, on="cohort_month", how="left")
+    retencion["retention_rate"] = (retencion["active_customers"] / retencion["cohort_size"])
+    retencion = retencion.sort_values(["cohort_month", "period_index"]).reset_index(drop=True)
+
+    retencion = retencion[
+        [
+            "cohort_month",
+            "period_index",
+            "active_customers",
+            "cohort_size",
+            "retention_rate",
+        ]
+    ]
+
+    retencion.to_csv("submission/cohort_retention.csv", index=False)
+
+    tabla = retencion.pivot(
+        index="cohort_month",
+        columns="period_index",
+        values="retention_rate",
+    )
+
+    figura, eje = plt.subplots(figsize=(10, 6))
+    mapa = eje.imshow(tabla, cmap="YlGnBu", vmin=0, vmax=1, aspect="auto")
+
+    eje.set_xticks(range(len(tabla.columns)))
+    eje.set_xticklabels(tabla.columns)
+    eje.set_yticks(range(len(tabla.index)))
+    eje.set_yticklabels(tabla.index)
+    eje.set_xlabel("Periodo")
+    eje.set_ylabel("Cohorte")
+    eje.set_title("Retención por cohorte")
+
+    for i in range(len(tabla.index)):
+        for j in range(len(tabla.columns)):
+            valor = tabla.iloc[i, j]
+            if not pd.isna(valor):
+                eje.text(j, i, f"{valor:.0%}", ha="center", va="center")
+
+    figura.colorbar(mapa, ax=eje)
+    figura.tight_layout()
+    figura.savefig("submission/cohort_retention_heatmap.png")
+    plt.close(figura)
+
+    return retencion
