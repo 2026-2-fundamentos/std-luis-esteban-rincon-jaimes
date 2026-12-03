@@ -1,3 +1,77 @@
+import json
+
+import pandas as pd
+
+
+def grupo_edad(edad):
+    if edad < 30:
+        return "18-29"
+    if edad < 40:
+        return "30-39"
+    if edad < 50:
+        return "40-49"
+    return "50-64"
+
+
+def grupo_bmi(bmi):
+    if bmi < 18.5:
+        return "bajo peso"
+    if bmi < 25:
+        return "normal"
+    if bmi < 30:
+        return "sobrepeso"
+    return "obesidad"
+
+
+def grupo_hijos(hijos):
+    if hijos == 0:
+        return "0"
+    if hijos <= 2:
+        return "1-2"
+    return "3+"
+
+
+def crear_clave(fila, columnas):
+    partes = []
+    for columna in columnas:
+        partes.append(str(fila[columna]))
+    return "|".join(partes)
+
+
+def evaluar_esquema(datos, columnas):
+    tabla = datos.copy()
+    tabla["clave"] = tabla.apply(
+        lambda fila: crear_clave(fila, columnas), axis=1
+    )
+
+    conteos = tabla["clave"].value_counts()
+    claves_publicadas = conteos[conteos >= 5].index
+    publicados = tabla[tabla["clave"].isin(claves_publicadas)].copy()
+
+    clases_sin_diversidad = []
+    for clave in publicados["clave"].unique():
+        grupo = publicados[publicados["clave"] == clave]
+        if len(grupo["smoker"].unique()) == 1:
+            clases_sin_diversidad.append(clave)
+
+    registros_sin_diversidad = publicados[
+        publicados["clave"].isin(clases_sin_diversidad)
+    ]
+
+    resultado = {
+        "quasi_identifiers": columnas,
+        "equivalence_classes": int(len(conteos)),
+        "k_before_suppression": int(conteos.min()),
+        "suppressed_records": int(conteos[conteos < 5].sum()),
+        "published_records": int(len(publicados)),
+        "published_classes": int(len(claves_publicadas)),
+        "classes_without_smoker_diversity": int(len(clases_sin_diversidad)),
+        "records_without_smoker_diversity": int(len(registros_sin_diversidad)),
+    }
+
+    return resultado, publicados
+
+
 def pregunta_01():
     """
     Una aseguradora quiere publicar datos de sus afiliados para que un grupo
@@ -80,4 +154,66 @@ def pregunta_01():
         }
     """
 
-    raise NotImplementedError
+    datos = pd.read_csv("data/insurance.csv.gz")
+
+    datos["age_group"] = datos["age"].apply(grupo_edad)
+    datos["bmi_group"] = datos["bmi"].apply(grupo_bmi)
+    datos["children_group"] = datos["children"].apply(grupo_hijos)
+
+    columnas_originales = ["age", "sex", "bmi", "children", "region"]
+    original = datos.copy()
+    original["clave"] = original.apply(
+        lambda fila: crear_clave(fila, columnas_originales), axis=1
+    )
+
+    conteos_originales = original["clave"].value_counts()
+    original_k = int(conteos_originales.min())
+    original_unique_records = int(
+        conteos_originales[conteos_originales == 1].sum()
+    )
+
+    with_children, publicados_con_hijos = evaluar_esquema(
+        datos,
+        ["age_group", "sex", "bmi_group", "children_group", "region"],
+    )
+    without_children, publicados_sin_hijos = evaluar_esquema(
+        datos,
+        ["age_group", "sex", "bmi_group", "region"],
+    )
+
+    esquemas = {
+        "with_children": with_children,
+        "without_children": without_children,
+    }
+
+    if (
+        with_children["suppressed_records"]
+        <= without_children["suppressed_records"]
+    ):
+        selected_scheme = "with_children"
+        publicados = publicados_con_hijos
+    else:
+        selected_scheme = "without_children"
+        publicados = publicados_sin_hijos
+
+    reporte = {
+        "original_k": original_k,
+        "original_unique_records": original_unique_records,
+        "schemes": esquemas,
+        "selected_scheme": selected_scheme,
+        "mean_charges_original": float(datos["charges"].mean()),
+        "mean_charges_published": float(publicados["charges"].mean()),
+        "smoker_rate_original": float((datos["smoker"] == "yes").mean()),
+        "smoker_rate_published": float((publicados["smoker"] == "yes").mean()),
+    }
+
+    with open("submission/privacy_report.json", "w", encoding="utf-8") as archivo:
+        json.dump(reporte, archivo, ensure_ascii=False, indent=2)
+
+    columnas_publicadas = esquemas[selected_scheme]["quasi_identifiers"]
+    columnas_publicadas = columnas_publicadas + ["smoker", "charges"]
+    publicados[columnas_publicadas].to_csv(
+        "submission/insurance_published.csv", index=False
+    )
+
+    return reporte
