@@ -1,3 +1,7 @@
+import csv
+import gzip
+
+
 def pregunta_07():
     """
     Para cada valor distinto de la segunda columna (`value`), construya la
@@ -11,4 +15,23 @@ def pregunta_07():
         [(0, ["C"]), (1, ["E", "B", "E"]), (2, ["A", "E"]), ...]
     """
 
-    raise NotImplementedError
+    datos = []
+    with gzip.open("data/data.csv.gz", "rt", encoding="utf-8") as archivo:
+        lector = csv.reader(archivo, delimiter="\t")
+        for fila in lector:
+            datos.append(fila)
+
+    grupos = {}
+    for fila in datos:
+        letra = fila[0]
+        valor = int(fila[1])
+        if valor in grupos:
+            grupos[valor].append(letra)
+        else:
+            grupos[valor] = [letra]
+
+    resultado = []
+    for valor in sorted(grupos):
+        resultado.append((valor, grupos[valor]))
+
+    return resultado

@@ -1,3 +1,7 @@
+import csv
+import gzip
+
+
 def pregunta_10():
     """
     Para cada registro del archivo, en el mismo orden en que aparecen,
@@ -11,4 +15,17 @@ def pregunta_10():
         [("E", 3, 5), ("A", 3, 4), ("B", 4, 4), ...]
     """
 
-    raise NotImplementedError
+    datos = []
+    with gzip.open("data/data.csv.gz", "rt", encoding="utf-8") as archivo:
+        lector = csv.reader(archivo, delimiter="\t")
+        for fila in lector:
+            datos.append(fila)
+
+    resultado = []
+    for fila in datos:
+        letra = fila[0]
+        codigos = fila[3].split(",")
+        pares = fila[4].split(",")
+        resultado.append((letra, len(codigos), len(pares)))
+
+    return resultado
