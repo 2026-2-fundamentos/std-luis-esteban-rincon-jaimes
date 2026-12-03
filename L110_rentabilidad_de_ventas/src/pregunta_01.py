@@ -1,6 +1,16 @@
 import pandas as pd
 
 
+def banda_descuento(valor):
+    if valor == 0:
+        return "0%"
+    if valor <= 0.05:
+        return "1%-5%"
+    if valor <= 0.10:
+        return "6%-10%"
+    return "más de 10%"
+
+
 def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
     Una cadena de suministros de oficina vende mucho, pero la gerencia
@@ -50,4 +60,87 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    datos = pd.read_csv(
+        "data/superstore_orders.csv.gz",
+        sep=";",
+        decimal=",",
+    )
+
+    datos["discount_band"] = datos["Discount"].apply(banda_descuento)
+
+    perdidas = datos[datos["Profit"] < 0]
+
+    resumen = pd.DataFrame(
+        {
+            "lines": [len(datos)],
+            "orders": [datos["Order ID"].nunique()],
+            "sales": [datos["Sales"].sum()],
+            "profit": [datos["Profit"].sum()],
+            "profit_margin": [datos["Profit"].sum() / datos["Sales"].sum()],
+            "loss_lines": [len(perdidas)],
+            "loss_line_rate": [len(perdidas) / len(datos)],
+            "lost_profit": [-perdidas["Profit"].sum()],
+        }
+    )
+
+    orden_bandas = ["0%", "1%-5%", "6%-10%", "más de 10%"]
+
+    filas = []
+    for nombre in orden_bandas:
+        grupo = datos[datos["discount_band"] == nombre]
+        grupo_perdidas = grupo[grupo["Profit"] < 0]
+
+        filas.append(
+            {
+                "discount_band": nombre,
+                "lines": len(grupo),
+                "sales": grupo["Sales"].sum(),
+                "profit": grupo["Profit"].sum(),
+                "profit_margin": grupo["Profit"].sum() / grupo["Sales"].sum(),
+                "loss_line_rate": len(grupo_perdidas) / len(grupo),
+                "lost_profit": -grupo_perdidas["Profit"].sum(),
+            }
+        )
+
+    descuentos = pd.DataFrame(filas)
+
+    filas = []
+    agrupado = datos.groupby(["Customer Segment", "Product Category"])
+    for (segmento, categoria), grupo in agrupado:
+        if len(grupo) < 100:
+            continue
+
+        grupo_perdidas = grupo[grupo["Profit"] < 0]
+
+        filas.append(
+            {
+                "Customer Segment": segmento,
+                "Product Category": categoria,
+                "lines": len(grupo),
+                "sales": grupo["Sales"].sum(),
+                "profit": grupo["Profit"].sum(),
+                "profit_margin": grupo["Profit"].sum() / grupo["Sales"].sum(),
+                "lost_profit": -grupo_perdidas["Profit"].sum(),
+            }
+        )
+
+    segmentos = pd.DataFrame(filas)
+    segmentos = segmentos.sort_values("lost_profit", ascending=False)
+    segmentos = segmentos.head(5)
+    segmentos = segmentos[
+        [
+            "Customer Segment",
+            "Product Category",
+            "lines",
+            "sales",
+            "profit",
+            "profit_margin",
+            "lost_profit",
+        ]
+    ]
+
+    resumen.to_csv("submission/profitability_summary.csv", index=False)
+    descuentos.to_csv("submission/discount_summary.csv", index=False)
+    segmentos.to_csv("submission/priority_segments.csv", index=False)
+
+    return resumen, descuentos, segmentos
