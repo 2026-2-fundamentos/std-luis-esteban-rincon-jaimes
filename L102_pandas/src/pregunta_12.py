@@ -1,3 +1,6 @@
+import pandas as pd
+
+
 def pregunta_12():
     """
     En `data/tbl2.tsv`, cada valor de la columna `c0` aparece en varias
@@ -15,4 +18,13 @@ def pregunta_12():
         ...
     """
 
-    raise NotImplementedError
+    tabla = pd.read_csv("data/tbl2.tsv", sep="\t")
+    filas = []
+    for numero in sorted(tabla["c0"].unique()):
+        filtro = tabla[tabla["c0"] == numero]
+        textos = []
+        for _, fila in filtro.iterrows():
+            textos.append(fila["c5a"] + ":" + str(fila["c5b"]))
+        textos.sort()
+        filas.append({"c0": numero, "c5": ",".join(textos)})
+    return pd.DataFrame(filas)

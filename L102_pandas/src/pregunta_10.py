@@ -1,3 +1,6 @@
+import pandas as pd
+
+
 def pregunta_10():
     """
     Usando `data/tbl0.tsv`, construya para cada categoría de la columna `c1`
@@ -15,4 +18,14 @@ def pregunta_10():
         ...
     """
 
-    raise NotImplementedError
+    data = pd.read_csv("data/tbl0.tsv", sep="\t")
+    filas = []
+    for categoria, grupo in data.groupby("c1"):
+        numeros = sorted(grupo["c2"])
+        partes = []
+        for numero in numeros:
+            partes.append(str(numero))
+        filas.append({"c1": categoria, "c2": ":".join(partes)})
+    tabla = pd.DataFrame(filas)
+    tabla = tabla.set_index("c1")
+    return tabla
