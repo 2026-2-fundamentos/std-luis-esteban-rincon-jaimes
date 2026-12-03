@@ -1,3 +1,8 @@
+import json
+
+import pandas as pd
+
+
 def main():
     """
     Antes de limpiar o analizar un conjunto de datos, un analista debe
@@ -48,4 +53,87 @@ def main():
         }
     """
 
-    raise NotImplementedError
+    data = pd.read_csv("data/ventas.csv.gz", dtype=str, keep_default_na=False)
+
+    nuevas_columnas = []
+    for columna in data.columns:
+        nombre = columna.lower().replace("\ufeff", "").strip()
+        nombre = nombre.replace(" ", "_")
+        nuevas_columnas.append(nombre)
+    data.columns = nuevas_columnas
+
+    requeridas = [
+        "supplier_id",
+        "supplier",
+        "country",
+        "city",
+        "purchase_date",
+        "amount",
+        "discount",
+        "weight",
+        "units",
+        "unit_price",
+        "contact_email",
+    ]
+
+    columnas = list(data.columns)
+
+    faltantes = []
+    for columna in requeridas:
+        if columna not in columnas:
+            faltantes.append(columna)
+    faltantes.sort()
+
+    inesperadas = []
+    for columna in columnas:
+        if columna not in requeridas:
+            inesperadas.append(columna)
+    inesperadas.sort()
+
+    faltantes_por_columna = {}
+    for columna in requeridas:
+        cantidad = 0
+        for valor in data[columna]:
+            if valor == "" or valor == "N/A":
+                cantidad = cantidad + 1
+        faltantes_por_columna[columna] = cantidad
+
+    correos_invalidos = 0
+    for correo in data["contact_email"]:
+        partes = correo.split("@")
+        if len(partes) != 2:
+            correos_invalidos = correos_invalidos + 1
+        else:
+            usuario = partes[0]
+            dominio = partes[1]
+            if usuario == "" or "." not in dominio:
+                correos_invalidos = correos_invalidos + 1
+
+    unidades_invalidas = 0
+    for unidad in data["units"]:
+        if unidad == "" or unidad == "N/A":
+            continue
+        if not unidad.isdigit():
+            unidades_invalidas = unidades_invalidas + 1
+        elif int(unidad) <= 0:
+            unidades_invalidas = unidades_invalidas + 1
+
+    reporte = {
+        "row_count": len(data),
+        "column_count": len(data.columns),
+        "missing_required_columns": faltantes,
+        "unexpected_columns": inesperadas,
+        "duplicate_row_count": int(data.duplicated().sum()),
+        "duplicate_supplier_id_row_count": int(
+            data["supplier_id"].duplicated(keep=False).sum()
+        ),
+        "missing_value_count_by_column": faltantes_por_columna,
+        "invalid_email_count": correos_invalidos,
+        "invalid_unit_count": unidades_invalidas,
+        "country_values": sorted(data["country"].unique().tolist()),
+    }
+
+    with open("submission/data_quality_report.json", "w", encoding="utf-8") as archivo:
+        json.dump(reporte, archivo, ensure_ascii=False, indent=2)
+
+    return reporte
