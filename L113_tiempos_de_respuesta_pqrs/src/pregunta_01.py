@@ -1,6 +1,5 @@
 import pandas as pd
 
-
 def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
     Una entidad pública recibe peticiones, quejas, reclamos y sugerencias
@@ -61,4 +60,87 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    web = cargar_canal("data/historical_requests_web.csv.gz", "web")
+    letter = cargar_canal("data/historical_requests_letter.csv.gz", "letter")
+
+    datos = pd.concat([web, letter], ignore_index=True)
+
+    datos["answered"] = datos["out_date"].notna()
+    datos["pending"] = datos["out_date"].isna()
+    datos["year"] = datos["in_date"].dt.year
+    datos["calendar_days"] = (datos["out_date"] - datos["in_date"]).dt.days
+
+    dias = []
+    for entrada, salida in zip(datos["in_date"], datos["out_date"]):
+        if pd.isna(salida):
+            dias.append(float("nan"))
+        else:
+            dias.append(contar_dias_habiles(entrada, salida))
+
+    datos["business_days"] = dias
+    datos["on_time"] = datos["business_days"] <= 15
+
+    resumen_canal = (
+        datos.groupby("channel")
+        .agg(
+            requests=("channel", "size"),
+            answered=("answered", "sum"),
+            pending=("pending", "sum"),
+            median_business_days=("business_days", "median"),
+            on_time_rate=("on_time", "mean"),
+        )
+        .reset_index()
+        .sort_values("channel")
+    )
+
+    resumen_anual = (
+        datos.groupby(["year", "channel"])
+        .agg(
+            requests=("channel", "size"),
+            pending=("pending", "sum"),
+            on_time_rate=("on_time", "mean"),
+        )
+        .reset_index()
+        .sort_values(["year", "channel"])
+    )
+
+    orden_dias = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+    filas = []
+    for dia in orden_dias:
+        grupo = datos[datos["day_name"] == dia]
+        filas.append(
+            {
+                "day_name": dia,
+                "requests": len(grupo),
+                "median_calendar_days": grupo["calendar_days"].median(),
+                "median_business_days": grupo["business_days"].median(),
+            }
+        )
+
+    resumen_dias = pd.DataFrame(filas)
+
+    resumen_canal.to_csv("submission/channel_summary.csv", index=False)
+    resumen_anual.to_csv("submission/yearly_summary.csv", index=False)
+    resumen_dias.to_csv("submission/entry_day_summary.csv", index=False)
+
+    return resumen_canal, resumen_anual, resumen_dias
+
+def contar_dias_habiles(inicio, fin):
+    total = 0
+    fecha = inicio + pd.Timedelta(days=1)
+    while fecha <= fin:
+        if fecha.weekday() < 5:
+            total = total + 1
+        fecha = fecha + pd.Timedelta(days=1)
+    return total
+
+
+def cargar_canal(archivo, canal):
+    datos = pd.read_csv(archivo)
+    datos = datos.drop_duplicates()
+    datos["channel"] = canal
+    datos["in_date"] = pd.to_datetime(datos["in_date"])
+    datos["out_date"] = pd.to_datetime(datos["out_date"])
+    return datos
+
